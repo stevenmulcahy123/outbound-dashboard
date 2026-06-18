@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipeline Validation Sprint Dashboard</title>
+<!--
+  SETUP (3 steps) - currently a static first draft; data is baked in below in SAMPLE.
+  1. Sheet: Share > "Anyone with the link" = Viewer (API-key reads need link-view; data is then readable by anyone with this page's URL).
+  2. API key: enable Google Sheets API, create key, restrict to HTTP referrer https://stevenmulcahy123.github.io/* and to the Sheets API.
+  3. Set API_KEY and SPREADSHEET_ID in CONFIG. While API_KEY is the placeholder, the page renders the baked-in snapshot.
+-->
+<style>
+  :root{
+    --bg:#f6f5f2; --card:#ffffff; --border:#e8e6df;
+    --ink:#1d1d1b; --muted:#6f6e69; --faint:#9c9b94;
+    --accent:#2f6bb0; --cumu:#d2d0c7; --zero:#b1452f;
+    --good:#2f7d4f; --bad:#b1452f; --target:#9c9b94;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-size:13px;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;line-height:1.5;}
+  .wrap{max-width:980px;margin:0 auto;padding:30px 20px 64px;}
+  h1{font-size:21px;font-weight:600;margin:0 0 12px;}
+  .controls{display:flex;align-items:center;gap:8px;color:var(--muted);margin:0 0 18px;}
+  .controls select{font-size:13px;font-family:inherit;padding:5px 9px;border:1px solid var(--border);
+    border-radius:8px;background:#fff;color:var(--ink);}
+  .banner{background:#fff7e6;border:1px solid #f0dcae;color:#7a5b12;
+    padding:8px 12px;border-radius:8px;margin:0 0 22px;}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:20px 22px;margin:0 0 18px;}
+  .chead{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;}
+  .cname{font-weight:600;font-size:16px;}
+  .purpose{color:var(--muted);font-weight:400;margin-top:2px;max-width:560px;}
+  .pill{flex:none;border:1px solid var(--border);background:#f3f2ec;color:var(--muted);
+    border-radius:999px;padding:4px 11px;white-space:nowrap;}
+  .pill b{font-weight:600;color:var(--ink);}
+  .legend{display:flex;gap:16px;color:var(--muted);margin:14px 0;}
+  .legend i{width:10px;height:10px;border-radius:2px;display:inline-block;margin-right:5px;vertical-align:-1px;}
+  .sectlabel{letter-spacing:.04em;text-transform:uppercase;color:var(--faint);margin:0 0 8px;}
+  .bar{display:flex;align-items:center;gap:10px;margin:5px 0;}
+  .blabel{width:128px;flex:none;color:var(--muted);text-align:right;}
+  .track{flex:1;height:18px;background:#f1f0ea;border-radius:6px;overflow:hidden;display:flex;}
+  .seg{height:100%;} .seg.prior{background:var(--cumu);} .seg.arr{background:var(--accent);}
+  .bval{width:78px;flex:none;font-weight:600;text-align:right;}
+  .bval i{font-style:normal;font-weight:400;color:var(--accent);} .bval.zero{color:var(--zero);}
+  .rates{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px;}
+  .rhead{display:flex;align-items:baseline;justify-content:space-between;gap:6px;margin-bottom:2px;}
+  .rval{font-weight:600;} .rval.good{color:var(--good);} .rval.bad{color:var(--bad);}
+  .rfoot{color:var(--faint);margin-top:1px;}
+  .chart{width:100%;height:auto;display:block;}
+  .chart .grid{stroke:#ededea;stroke-width:1;}
+  .chart .tgt{stroke:var(--target);stroke-width:1.4;stroke-dasharray:5 4;}
+  .chart .line{fill:none;stroke:var(--accent);stroke-width:2;}
+  .chart .dot{fill:var(--accent);}
+  .chart .yl{fill:var(--faint);font-size:12px;text-anchor:end;}
+  .chart .xl{fill:var(--faint);font-size:12px;text-anchor:middle;}
+  .nodata{color:var(--faint);padding:24px 0;text-align:center;}
+  details{margin-top:26px;color:var(--muted);}
+  summary{cursor:pointer;color:var(--accent);}
+  details code{background:#f0efe9;padding:1px 5px;border-radius:4px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Pipeline Validation Sprint Dashboard</h1>
+  <div class="controls">Showing data through <select id="weekSel"></select></div>
+  <div id="banner"></div>
+  <div id="root"></div>
+
+  <details>
+    <summary>Setup &amp; deploy</summary>
+    <ol>
+      <li>Share the Sheet: <code>Anyone with the link &rarr; Viewer</code>. Data is then readable by anyone with this page's URL.</li>
+      <li>Create a Google Sheets API key, restrict it to referrer <code>https://stevenmulcahy123.github.io/*</code> and to the Sheets API.</li>
+      <li>Set <code>API_KEY</code> and <code>SPREADSHEET_ID</code> in the script, then push to your Pages repo.</li>
+      <li>For truly private data, swap the API key for Google sign-in (OAuth) - a follow-up, not done here.</li>
+    </ol>
+  </details>
+</div>
+
+<script>
+const CONFIG = {
+  API_KEY: "PASTE_YOUR_API_KEY_HERE",
+  SPREADSHEET_ID: "1sUgx-Nqe8gVdXoAGYrcjFF0dJiX0R9zDdDsp_GWgUPg",
+  SHEET_NAME: "Data",
+  RANGE: "A1:K200"
+};
+
+const CHANNELS=[
+ {name:"Agent Outbound",title:"Agent Outbound (Scale Engine)",start:"10 Jun",
+  purpose:"Increase outbound volume without adding headcount.",
+  funnel:[{f:"Prospected",l:"Qualified Prospected"},{f:"Entered flow"},{f:"Connected"},{f:"Replies (LinkedIn)"},{f:"Meetings"}],
+  rates:[{label:"Connection rate",num:"Connected",den:"Entered flow",target:0.25,fmt:"pct",better:"high"},
+   {label:"Reply rate (LinkedIn)",num:"Replies (LinkedIn)",den:"Connected",target:0.15,fmt:"pct",better:"high"},
+   {label:"Meeting rate",num:"Meetings",den:"Entered flow",target:0.03,fmt:"pct",better:"high"}]},
+ {name:"Manual Outbound",title:"Manual Outbound (Learning Engine)",start:"7 May",
+  purpose:"Establish a benchmark against agent performance while refining messaging and understanding objections directly.",
+  funnel:[{f:"Prospected",l:"Qualified Prospected"},{f:"Entered flow"},{f:"Connected"},{f:"Replies (LinkedIn)"},{f:"Meetings"}],
+  rates:[{label:"Connection rate",num:"Connected",den:"Entered flow",target:0.25,fmt:"pct",better:"high"},
+   {label:"Reply rate (LinkedIn)",num:"Replies (LinkedIn)",den:"Connected",target:0.15,fmt:"pct",better:"high"},
+   {label:"Reply rate (email)",num:"Replies (email)",den:"Emails sent",target:0.075,fmt:"pct",better:"high"},
+   {label:"Meeting rate",num:"Meetings",den:"Entered flow",target:0.03,fmt:"pct",better:"high"}]},
+ {name:"Paid Search Pilot",title:"Direct-Response Marketing (GoSquab)",start:"15 Jun",
+  purpose:"Generate inbound leads via paid marketing channels.",
+  funnel:[{f:"Clicks"},{f:"Leads"},{f:"Meetings"}],
+  rates:[{label:"Cost per lead",num:"Spend",den:"Leads",target:1000,fmt:"money",better:"low"},
+   {label:"Conversion rate",num:"Leads",den:"Clicks",target:0.005,fmt:"pct",better:"high"}]},
+ {name:"Paid Outbound Pilot",title:"Outsourced Outbound (Gozie)",start:"22 Jun",
+  purpose:"Leverage expertise to compare against in-house efforts.",
+  funnel:[{f:"Leads"},{f:"Meetings"}],
+  rates:[{label:"Cost per lead",num:"Spend",den:"Leads",target:175,fmt:"money",better:"low"}]},
+ {name:"Partner / Agency",title:"Partner / Agency Channel",start:"29 May",
+  purpose:"Generate warm leads from agencies/freelancers already working with Heroku customers.",
+  funnel:[{f:"Contacted"},{f:"Replies"},{f:"Meetings"}],
+  rates:[{label:"Reply rate",num:"Replies",den:"Contacted",target:null,fmt:"pct",better:"high"},
+   {label:"Meeting rate",num:"Meetings",den:"Contacted",target:null,fmt:"pct",better:"high"}]},
+ {name:"Heroku Add-ons",title:"Add-On User Outreach",start:"5 Jun",
+  purpose:"Convert existing Heroku add-on users into Build platform prospects.",
+  funnel:[{f:"Entered flow"},{f:"Finished flow"},{f:"Forms / submissions",l:"Reply/Form submission"},{f:"Meetings"}],
+  rates:[{label:"Reply rate",num:"Forms / submissions",den:"Finished flow",target:0.10,fmt:"pct",better:"high"},
+   {label:"Meeting rate",num:"Meetings",den:"Finished flow",target:0.05,fmt:"pct",better:"high"}]},
+];
+
+const SAMPLE = {"Manual Outbound":{"weeks":["8-May","15-May","22-May","29-May","5-Jun","12-Jun"],"values":{"Prospected":[155,155,164,208,208,385],"Qualified":[null,null,null,null,null,null],"Entered flow":[80,90,142,193,258,365],"Finished flow":[null,null,null,null,null,null],"Connected":[9,18,28,34,50,67],"Replies (LinkedIn)":[1,1,2,5,6,9],"Emails sent":[0,0,0,0,0,84],"Replies (email)":[0,0,0,0,0,2],"Meetings":[0,0,0,0,0,0]}},"Agent Outbound":{"weeks":["29-May","5-Jun","12-Jun"],"values":{"Prospected":[13,84,373],"Qualified":[null,null,null],"Entered flow":[13,35,113],"Finished flow":[null,null,null],"Connected":[0,4,16],"Replies (LinkedIn)":[0,0,3],"Emails sent":[2,4,72],"Replies (email)":[0,0,0],"Meetings":[0,0,0]}},"Heroku Add-ons":{"weeks":["5-Jun","12-Jun","19-Jun"],"values":{"Qualified":[205,205,205],"Entered flow":[40,196,205],"Finished flow":[0,0,76],"Forms / submissions":[0,2,2],"Meetings":[0,0,0]}},"Partner / Agency":{"weeks":["29-May","5-Jun","12-Jun","19-Jun"],"values":{"Contacted":[12,22,26,30],"Replies":[1,2,2,2],"Meetings":[0,0,0,0]}},"Paid Search Pilot":null,"Paid Outbound Pilot":null};
+
+const MON={Jan:0,Feb:1,Mar:2,Apr:3,May:4,Jun:5,Jul:6,Aug:7,Sep:8,Oct:9,Nov:10,Dec:11};
+function parseWk(s){const p=s.split("-");return new Date(2026,MON[p[1]],+p[0]);}
+function fmtVal(v,f){return f==="money"?"$"+Math.round(v).toLocaleString():(Math.round(v*1000)/10)+"%";}
+function tick(v,f){return f==="money"?"$"+Math.round(v).toLocaleString():Math.round(v*100)+"%";}
+function nmP(a){const m=Math.max(...a.filter(v=>v!=null),0)*1.18;for(const s of[0.05,0.1,0.15,0.2,0.25,0.3,0.4,0.5,0.75,1])if(m<=s)return s;return 1;}
+function nmM(a){const m=Math.max(...a.filter(v=>v!=null),0)*1.18||100;const g=Math.pow(10,Math.floor(Math.log10(m)));return Math.ceil(m/g)*g;}
+function val(d,f,i){return d&&d.values[f]?d.values[f][i]:null;}
+
+function filterData(data,cut){
+  if(!data)return null;
+  const idx=data.weeks.map((w,i)=>i).filter(i=>parseWk(data.weeks[i]).getTime()<=cut);
+  const weeks=idx.map(i=>data.weeks[i]); const values={};
+  Object.keys(data.values).forEach(f=>values[f]=idx.map(i=>data.values[f][i]));
+  return {weeks,values};
+}
+
+function lineChart(values,weeks,target,fmt){
+  const fl=values.map((v,i)=>({v,i})).filter(o=>o.v!=null);
+  if(!fl.length)return '<div class="nodata">no data yet</div>';
+  const W=420,H=210,L=46,R=14,T=12,B=30,pw=W-L-R,ph=H-T-B,n=weeks.length;
+  const av=values.concat(target!=null?[target]:[]);const ymax=fmt==="pct"?nmP(av):nmM(av);
+  const x=i=>n>1?L+(i/(n-1))*pw:L+pw/2;const y=v=>T+(1-v/ymax)*ph;let g="";
+  [0,ymax/2,ymax].forEach(t=>{g+=`<line class="grid" x1="${L}" y1="${y(t).toFixed(1)}" x2="${W-R}" y2="${y(t).toFixed(1)}"/>`;
+   g+=`<text class="yl" x="${L-5}" y="${(y(t)+3).toFixed(1)}">${tick(t,fmt)}</text>`;});
+  if(target!=null)g+=`<line class="tgt" x1="${L}" y1="${y(target).toFixed(1)}" x2="${W-R}" y2="${y(target).toFixed(1)}"/>`;
+  g+=`<polyline class="line" points="${fl.map(o=>`${x(o.i).toFixed(1)},${y(o.v).toFixed(1)}`).join(" ")}"/>`;
+  fl.forEach(o=>g+=`<circle class="dot" cx="${x(o.i).toFixed(1)}" cy="${y(o.v).toFixed(1)}" r="3.2"/>`);
+  const st=Math.max(1,Math.ceil(n/6));weeks.forEach((w,i)=>{if(i%st===0||i===n-1)g+=`<text class="xl" x="${x(i).toFixed(1)}" y="${H-6}">${w}</text>`;});
+  return `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="${fmt} trend versus target">${g}</svg>`;
+}
+
+function renderChannel(ch,full,cut){
+  const data=filterData(full,cut);
+  const weeks=data?data.weeks:[];
+  const top0=ch.funnel[0].f;
+  const logged=weeks.map((w,i)=>val(data,top0,i)!=null);
+  const lastI=logged.lastIndexOf(true);
+  const prevI=lastI>0?logged.lastIndexOf(true,lastI-1):-1;
+  const headLeft=`<div><div class="cname">${ch.title}</div><div class="purpose">${ch.purpose}</div></div>`;
+  if(lastI<0){
+    return `<div class="card"><div class="chead">${headLeft}<span class="pill">Not started</span></div></div>`;
+  }
+  const nL=logged.filter(Boolean).length;
+  const head=`<div class="chead">${headLeft}<span class="pill">Live since ${ch.start}</span></div>`;
+
+  const top=(val(data,top0,lastI))||0;
+  let bars="";
+  ch.funnel.forEach(stage=>{
+    const lbl=stage.l||stage.f;
+    const latest=(val(data,stage.f,lastI))||0;
+    const prev=prevI>=0?(val(data,stage.f,prevI))||0:0;
+    const prior=Math.max(prev,0),arr=Math.max(latest-prev,0);
+    const pw=top>0?prior/top*100:0,aw=top>0?arr/top*100:0;const z=latest===0;
+    bars+=`<div class="bar"><span class="blabel">${lbl}</span>`+
+      `<span class="track"><span class="seg prior" style="width:${pw}%"></span><span class="seg arr" style="width:${aw}%"></span></span>`+
+      `<span class="bval${z?" zero":""}">${latest.toLocaleString()}${arr>0?` <i>+${arr}</i>`:""}</span></div>`;
+  });
+  const legend=`<div class="legend"><span><i style="background:var(--cumu)"></i>Previous weeks</span>`+
+    `<span><i style="background:var(--accent)"></i>This week</span></div>`;
+
+  let rc="";
+  ch.rates.forEach(r=>{
+    const series=weeks.map((w,i)=>{const dn=val(data,r.den,i),nu=val(data,r.num,i);return(dn==null||dn===0)?null:(nu||0)/dn;});
+    const cur=series[lastI];let cls="",foot=r.target!=null?`target ${fmtVal(r.target,r.fmt)}`:"no target";
+    if(cur!=null&&r.target!=null){const good=r.better==="high"?cur>=r.target:cur<=r.target;cls=good?" good":" bad";}
+    const cs=cur==null?"&ndash;":fmtVal(cur,r.fmt);
+    rc+=`<div><div class="rhead"><span class="rlabel">${r.label}</span><span class="rval${cls}">${cs}</span></div>`+
+      lineChart(series,weeks,r.target,r.fmt)+`<div class="rfoot">${foot}</div></div>`;
+  });
+
+  return `<div class="card">${head}${legend}<div class="sectlabel">Flow</div>${bars}`+
+    `<div class="sectlabel" style="margin-top:18px">Quality &middot; vs target over time</div>`+
+    `<div class="rates">${rc}</div></div>`;
+}
+
+let SRC=null;
+function buildControls(){
+  const set=new Map();
+  CHANNELS.forEach(ch=>{const d=SRC(ch);if(d&&d.weeks)d.weeks.forEach(w=>set.set(parseWk(w).getTime(),w));});
+  const sorted=[...set.entries()].sort((a,b)=>a[0]-b[0]);
+  const sel=document.getElementById("weekSel");
+  sel.innerHTML=sorted.map(e=>`<option value="${e[1]}">${e[1].replace("-"," ")}</option>`).join("");
+  if(sorted.length)sel.value=sorted[sorted.length-1][1];
+  sel.onchange=update;
+}
+function update(){
+  const sel=document.getElementById("weekSel");
+  const cut=sel.value?parseWk(sel.value).getTime():Infinity;
+  document.getElementById("root").innerHTML=CHANNELS.map(ch=>renderChannel(ch,SRC(ch),cut)).join("");
+}
+function setBanner(html){document.getElementById("banner").innerHTML=html;}
+
+function parseSheet(rows,ch){
+  const idx=rows.findIndex(r=>((r&&r[0])||"").toString().trim().toLowerCase()===ch.name.toLowerCase());
+  if(idx<0)return null;
+  const header=rows[idx+1]||[];const colOf={};header.forEach((h,j)=>{if(h)colOf[h.toString().trim()]=j;});
+  const fields=new Set();ch.funnel.forEach(s=>fields.add(s.f));ch.rates.forEach(r=>{fields.add(r.num);fields.add(r.den);});
+  const values={};fields.forEach(f=>values[f]=[]);const weeks=[];
+  for(let r=idx+2;r<rows.length;r++){const row=rows[r]||[];const wk=((row[0])||"").toString().trim();if(!wk)break;
+    weeks.push(wk);fields.forEach(f=>{const j=colOf[f];let v=(j==null)?null:row[j];
+      v=(v===""||v==null)?null:parseFloat((""+v).replace(/[$,%\s]/g,""));values[f].push(isNaN(v)?null:v);});}
+  // trim to logged span on first funnel field
+  const tf=ch.funnel[0].f;const lg=weeks.map((w,i)=>values[tf][i]!=null);
+  if(!lg.some(Boolean))return null;
+  const a=lg.indexOf(true),b=lg.length-1-[...lg].reverse().indexOf(true);
+  const W=weeks.slice(a,b+1);const V={};Object.keys(values).forEach(f=>V[f]=values[f].slice(a,b+1));
+  return {weeks:W,values:V};
+}
+
+async function init(){
+  if(CONFIG.API_KEY.startsWith("PASTE_")){
+    SRC=ch=>SAMPLE[ch.name]||null;
+    setBanner('<div class="banner">First draft - static snapshot of the Data tab. Connecting it live to the Sheet is the next step.</div>');
+    buildControls();update();return;
+  }
+  try{
+    const url=`https://sheets.googleapis.com/v4/spreadsheets/${CONFIG.SPREADSHEET_ID}/values/`+
+      encodeURIComponent(`${CONFIG.SHEET_NAME}!${CONFIG.RANGE}`)+`?key=${CONFIG.API_KEY}`;
+    const res=await fetch(url);if(!res.ok)throw new Error("HTTP "+res.status);
+    const json=await res.json();const rows=json.values||[];const cache={};
+    CHANNELS.forEach(ch=>cache[ch.name]=parseSheet(rows,ch));
+    SRC=ch=>cache[ch.name];setBanner("");buildControls();update();
+  }catch(e){
+    SRC=ch=>SAMPLE[ch.name]||null;
+    setBanner(`<div class="banner">Couldn't load the sheet (${e.message}). Showing the baked-in snapshot. Check the API key, referrer restriction, and that the sheet is link-viewable.</div>`);
+    buildControls();update();
+  }
+}
+init();
+</script>
+</body>
+</html>
