@@ -59,6 +59,16 @@
   details{margin-top:26px;color:var(--muted);}
   summary{cursor:pointer;color:var(--accent);}
   details code{background:#f0efe9;padding:1px 5px;border-radius:4px;}
+  .pv-wrap{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:20px 22px;margin:0 0 18px;}
+  .pv-head{font-weight:600;font-size:16px;margin:0 0 14px;}
+  .pv-legend{display:flex;flex-wrap:wrap;gap:10px 18px;color:var(--muted);margin:0 0 14px;}
+  .pv-legend span{display:flex;align-items:center;gap:5px;}
+  .pv-legend i{width:10px;height:10px;border-radius:2px;display:inline-block;flex:none;}
+  .pv-chart{width:100%;overflow:visible;}
+  .pv-bar-label{fill:var(--faint);font-size:6px;text-anchor:middle;}
+  .pv-axis{fill:var(--faint);font-size:6px;}
+  .pv-grid{stroke:#ededea;stroke-width:1;}
+  .pv-total{fill:var(--muted);font-size:6px;text-anchor:middle;}
 </style>
 </head>
 <body>
@@ -66,6 +76,7 @@
   <h1>Pipeline Validation Sprint Dashboard</h1>
   <div class="controls">Showing data through <select id="weekSel"></select></div>
   <div id="banner"></div>
+  <div id="pipeline"></div>
   <div id="root"></div>
 
   <details>
@@ -233,10 +244,75 @@ function parseSheet(rows,ch){
   return {weeks:W,values:V};
 }
 
+const PIPELINE_DATA = {
+  categories: ["Meeting Completed","Proposal Sent","Pilot","Won","Paused"],
+  colors: ["#8ec3e6","#5b9bd5","#2f6bb0","#2f7d4f","#e6b800"],
+  months: [
+    {label:"Apr", values:[0,20000,50000,0,5000]},
+    {label:"May", values:[4000,10000,10000,0,5000]},
+    {label:"Jun", values:[4000,10000,10000,0,5000]},
+  ]
+};
+
+function renderPipelineChart(){
+  const {categories,colors,months} = PIPELINE_DATA;
+  const totals = months.map(m=>m.values.reduce((a,b)=>a+b,0));
+  const maxTotal = Math.max(...totals)*1.15||100000;
+  const W=420,H=200,L=58,R=14,T=18,B=32,pw=W-L-R,ph=H-T-B;
+  const barW=Math.min(54,pw/months.length*0.55);
+  const gap=pw/months.length;
+  const barX=i=>L+gap*i+(gap/2)-(barW/2);
+  const scaleY=v=>(v/maxTotal)*ph;
+  const fmtK=v=>v>=1000?"$"+(v/1000).toFixed(0)+"k":"$"+v;
+
+  // grid lines
+  const gridVals=[0,maxTotal*0.25,maxTotal*0.5,maxTotal*0.75,maxTotal];
+  let svg=`<svg viewBox="0 0 ${W} ${H}" class="pv-chart" role="img" aria-label="Pipeline value by month">`;
+
+  gridVals.forEach(gv=>{
+    const gy=(T+ph-scaleY(gv)).toFixed(1);
+    svg+=`<line class="pv-grid" x1="${L}" y1="${gy}" x2="${W-R}" y2="${gy}"/>`;
+    svg+=`<text class="pv-axis" x="${L-5}" y="${(+gy+3.5).toFixed(1)}" text-anchor="end">${fmtK(gv)}</text>`;
+  });
+
+  // bars
+  months.forEach((m,mi)=>{
+    let yBottom=T+ph;
+    [...categories].reverse().forEach((cat,ci)=>{
+      const origCi=categories.length-1-ci;
+      const v=m.values[origCi];
+      if(v<=0)return;
+      const barH=scaleY(v);
+      yBottom-=barH;
+      svg+=`<rect x="${barX(mi).toFixed(1)}" y="${yBottom.toFixed(1)}" width="${barW}" height="${barH.toFixed(1)}" fill="${colors[origCi]}"/>`;
+    });
+    // month label
+    const cx=(barX(mi)+barW/2).toFixed(1);
+    svg+=`<text class="pv-bar-label" x="${cx}" y="${H-10}">${m.label}</text>`;
+    if(totals[mi]>0){
+      const totalY=(T+ph-scaleY(totals[mi])-5).toFixed(1);
+      svg+=`<text class="pv-total" x="${cx}" y="${totalY}">${fmtK(totals[mi])}</text>`;
+    }
+  });
+
+  svg+=`</svg>`;
+
+  const legend=categories.map((cat,ci)=>
+    `<span><i style="background:${colors[ci]}"></i>${cat}</span>`
+  ).join("");
+
+  return `<div class="pv-wrap">
+    <div class="pv-head">Pipeline MRR by Stage</div>
+    <div class="pv-legend">${legend}</div>
+    ${svg}
+  </div>`;
+}
+
 async function init(){
   if(CONFIG.API_KEY.startsWith("PASTE_")){
     SRC=ch=>SAMPLE[ch.name]||null;
     setBanner('<div class="banner">First draft - static snapshot of the Data tab. Connecting it live to the Sheet is the next step.</div>');
+    document.getElementById("pipeline").innerHTML=renderPipelineChart();
     buildControls();update();return;
   }
   try{
@@ -245,10 +321,13 @@ async function init(){
     const res=await fetch(url);if(!res.ok)throw new Error("HTTP "+res.status);
     const json=await res.json();const rows=json.values||[];const cache={};
     CHANNELS.forEach(ch=>cache[ch.name]=parseSheet(rows,ch));
-    SRC=ch=>cache[ch.name];setBanner("");buildControls();update();
+    SRC=ch=>cache[ch.name];setBanner("");
+    document.getElementById("pipeline").innerHTML=renderPipelineChart();
+    buildControls();update();
   }catch(e){
     SRC=ch=>SAMPLE[ch.name]||null;
     setBanner(`<div class="banner">Couldn't load the sheet (${e.message}). Showing the baked-in snapshot. Check the API key, referrer restriction, and that the sheet is link-viewable.</div>`);
+    document.getElementById("pipeline").innerHTML=renderPipelineChart();
     buildControls();update();
   }
 }
